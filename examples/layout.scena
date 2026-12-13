@@ -1,0 +1,4 @@
+set = scene()
+    | add("cabinet", "Cabinet_Wooden_Door_Drawer")
+    | add("crate", "Crate_Wooden_Lidded", right_of="cabinet", gap=0.8)
+    | add("tree", "Tree_Broadleaf_Basic", behind="cabinet", gap=1.2, shift=(1.5, 0))

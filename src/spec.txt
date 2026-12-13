@@ -1,0 +1,108 @@
+Scena 0.1: scenes and camera work from a short script. Metres, seconds, degrees. Z is up.
+
+  name = start(...) | step(...) | step(...)
+
+The last line is what gets built: a film, or a scene on its own (a layout to look at).
+Values: numbers, "text", true/false, points (x, y) or (x, y, z), lists [a, b], names of earlier lines.
+# and // start a comment. A line may run over several lines. A step's plain values come first, the
+rest are name=value. An unknown step, option, object or clip is an error that names the nearest
+match: nothing is ignored, nothing is clamped, nothing is cut short for you.
+
+DIRECTIONS   left = -x   right = +x   front = -y (towards the viewer)   behind = +y   up = +z
+             A thing is placed by the middle of its base. Angles turn anticlockwise seen from above.
+
+SCENE        set = scene() | add(...) | add(...)
+  scene(ground=)        the floor's side in metres, or false for none (default: sized to what stands on it)
+  add(id, model, ...)   id: your name for it. model: a name from the object list (`scena objects`,
+                        tool scena_objects), or a path to a .glb. The first thing stands at (0, 0);
+                        every other needs a place:
+      at=(x, y)                         or (x, y, z)
+      left_of= right_of= in_front_of= behind= on="id"
+                                        beside (or on top of) something already added; one of
+                                        left_of/right_of may be joined with one of in_front_of/behind
+      gap=0.1                           metres between the two (their boxes, as turned)
+      shift=(dx, dy)                    moved on by this much after that; or (dx, dy, dz)
+      turn=0                            degrees; or facing="id" to face something
+      front="-y"                        the way the model itself faces: "-y", "+y", "+x" or "-x"
+      scale=1
+      playing="clip"                    loop this clip for the whole film
+      file="name.glb"                   which of the object's files (default: animated, else textured)
+
+SHOT         s = shot(dur, name="") | cam(...) | steps...
+  cam(on=, ...)   the camera's rule for this shot. It is never keyed by hand: say what it looks at
+                  and how it follows, and its path comes from that. A shot with no cam() carries on
+                  from the shot before with no cut.
+      on=                 "id", a list ["a", "b"] (the group, kept whole), or a point (x, y, z)
+      from="front_left"   front, front_right, right, back_right, back, back_left, left, front_left,
+                          top; or a point (x, y, z) to stand exactly there
+      az=30               in place of from, in degrees: 0 front, 90 right, 180 back, -90 left
+      el=12               degrees above level; or height= metres above the floor
+      fill=0.6            share of the picture the subject takes, by height or by width, whichever
+                          it reaches first (open doors and lids included): 0.3 wide, 0.6 full,
+                          1.5 close-up; or dist= metres (needed when on= is a point)
+      frame="center"      where the subject sits: center, left, right, high, low, or (u, v) with
+                          (0, 0) the top left and (1, 1) the bottom right
+      follow="aim"        "aim"  stands still and turns to keep the subject framed
+                          "ride" travels with the subject, keeping its side and distance
+                          "lock" does not move at all (the subject may walk out of the picture)
+      lag=0.25            seconds the camera trails what it follows; 0 is rigid
+      blend=0             seconds to glide here from the last set-up; 0 is a cut
+  the camera moves, on top of its rule (they add up, and stay for shots that have no cam()):
+      orbit(deg)          swing round the subject; orbit(90) from the front ends on the right
+      push(by)            close this share of the distance: 0.5 halves it, -0.5 backs off by half
+      rise(by)            metres up; negative goes down
+  things move:
+      move(id, to=(x, y))               or by=(dx, dy), or a place beside something (left_of= ...
+                                        with gap=, shift=) worked out when the move starts
+           via=[(x, y), ...]            points to pass through on a smooth curve
+      turn(id, by=deg)                  or to=deg, or toward="id"
+      play(id, "clip", speed=1, loop=false)
+  timing, for orbit, push, rise, move, turn:   at=0 (seconds into the shot)   dur= (default: to the
+      end of the shot)   ease="smooth" | "linear" | "in" | "out".   play takes at= only.
+      A move or turn must end inside its shot. A clip may run on into the next shot.
+
+FILM         out = set | film([s1, s2], fps=30, lens=35, aspect="16:9")
+  lens: focal length in mm on a full-frame camera (24 wide, 35 normal, 85 portrait), one per film.
+  aspect: "16:9", "9:16", "1:1", "2.39:1", ...
+  Built: one .glb with every object, one animation "film" (travel, clips on the film's clock, the
+  camera's path with its cuts) and one camera "FilmCamera". Y up, metres, as glTF asks.
+
+THE REPORT   status first: OK, REFUSED (well formed, but the shot is wrong) or ERROR (the script).
+  Measured on every frame, from the camera that will film it:
+  ERROR  overlap             two things stand in the same space
+         out_of_frame        less than half of the subject is in the picture
+         hidden              something covers most of the subject
+         camera_inside       the camera is in, or passes through, an object
+         camera_underground
+  WARN   cropped, partly_hidden, too_small, whip (a turn too fast to read), jump_cut (a cut to nearly
+         the same view), reach_overlap (a door or lid swings into a neighbour), floating, sunk,
+         pose_jump (a clip starts from a pose its part is not in: shut before open),
+         clip_cut_short, goes_nowhere
+  NOTE   whole_frames, left_out
+  Each shot's lines give: the subject's share of the picture's height and width, where it sits at
+  the start and the end, how much of it shows at worst, what hides it, and how the camera travels.
+  Pictures: a sheet of frames from the film's camera (one row per shot) and a plan from above.
+
+EXAMPLE
+  set   = scene()
+        | add("cabinet", "Cabinet_Wooden_Door_Drawer")
+        | add("crate", "Crate_Wooden_Lidded", right_of="cabinet", gap=0.8)
+        | add("tree", "Tree_Broadleaf_Basic", behind="cabinet", gap=1.2, shift=(1.5, 0))
+
+  wide  = shot(4, name="wide")
+        | cam(on=["cabinet", "crate"], from="front_left", fill=0.5)
+        | orbit(35)
+        | play("cabinet", "door_open", at=1)
+
+  slide = shot(4, name="slide")
+        | cam(on="crate", from="front", fill=0.4)        # follow="aim" is the default
+        | move("crate", by=(-0.4, -1.5), at=0.5, dur=2)
+        | play("crate", "open", at=2.6)
+
+  out   = set | film([wide, slide])
+
+WORKING ORDER
+  1. scena objects [words]: pick what to use; note sizes and clip names.
+  2. Write the scene alone and check it: the plan shows the layout in milliseconds.
+  3. Add shots; check; read each shot's lines; look at the sheet. Fix what is refused.
+  4. scena build -o film.glb. scena render for the finished look (Blender; slow).

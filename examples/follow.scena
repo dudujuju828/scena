@@ -1,0 +1,24 @@
+# The crate slides across the yard to the cabinet. The camera rides with it, glides out to hold
+# both while they open, then cuts high and wide and swings round the tree.
+set  = scene(ground=16)
+     | add("tree", "Tree_Broadleaf_Basic")
+     | add("cabinet", "Cabinet_Wooden_Door_Drawer", in_front_of="tree", gap=1.0, shift=(-1.6, 0))
+     | add("crate", "Crate_Wooden_Lidded", right_of="cabinet", gap=3.0, shift=(0, -0.6))
+
+ride = shot(5, name="ride")
+     | cam(on="crate", from="front_right", fill=0.35, follow="ride", lag=0.4)
+     | move("crate", right_of="cabinet", gap=0.35, at=0.5, dur=3.5)
+     | turn("crate", toward="cabinet", at=2.5, dur=1.5)
+
+two  = shot(4, name="two")
+     | cam(on=["cabinet", "crate"], from="front_left", fill=0.5, blend=2)
+     | play("cabinet", "drawer_open", at=1.6)
+     | play("crate", "open", at=2.0)
+     | push(0.15, at=2.4)
+
+wide = shot(4, name="wide")
+     | cam(on=["cabinet", "crate", "tree"], from="back_left", el=20, fill=0.8)
+     | orbit(-40)
+     | rise(1.0, at=1, dur=3)
+
+out  = set | film([ride, two, wide])

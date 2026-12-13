@@ -1,0 +1,17 @@
+# A yard: a cabinet, a crate beside it, a tree behind. Two shots, one cut.
+set   = scene()
+      | add("cabinet", "Cabinet_Wooden_Door_Drawer")
+      | add("crate", "Crate_Wooden_Lidded", right_of="cabinet", gap=0.8)
+      | add("tree", "Tree_Broadleaf_Basic", behind="cabinet", gap=1.2, shift=(1.5, 0))
+
+wide  = shot(4, name="wide")
+      | cam(on=["cabinet", "crate"], from="front_left", fill=0.5)
+      | orbit(35)
+      | play("cabinet", "door_open", at=1)
+
+slide = shot(4, name="slide")
+      | cam(on="crate", from="front", fill=0.4)        # follow="aim" is the default
+      | move("crate", by=(-0.4, -1.5), at=0.5, dur=2)
+      | play("crate", "open", at=2.6)
+
+out   = set | film([wide, slide])
