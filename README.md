@@ -123,3 +123,7 @@ same author.
 - The quick pictures show base colour textures, flat shading and floor shadows. They are for checking
   the shot, not the look.
 - Sight lines are tested against objects in their rest pose.
+
+## Licence
+
+MIT. See [LICENSE](LICENSE).
