@@ -113,6 +113,8 @@ pub fn q_from_cols(x: V3, y: V3, z: V3) -> Q {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Ease {
     Smooth,
+    /// Smoother still: no jolt in speed at either end. Glides use it.
+    Smoother,
     Linear,
     In,
     Out,
@@ -122,6 +124,7 @@ pub fn ease(kind: Ease, u: f64) -> f64 {
     let u = u.clamp(0.0, 1.0);
     match kind {
         Ease::Smooth => u * u * (3.0 - 2.0 * u),
+        Ease::Smoother => u * u * u * (u * (6.0 * u - 15.0) + 10.0),
         Ease::Linear => u,
         Ease::In => u * u,
         Ease::Out => 1.0 - (1.0 - u) * (1.0 - u),

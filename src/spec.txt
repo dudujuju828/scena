@@ -46,7 +46,11 @@ SHOT         s = shot(dur, name="") | cam(...) | steps...
                           "ride" travels with the subject, keeping its side and distance
                           "lock" does not move at all (the subject may walk out of the picture)
       lag=0.25            seconds the camera trails what it follows; 0 is rigid
-      blend=0             seconds to glide here from the last set-up; 0 is a cut
+      blend=0             seconds to glide here from the last set-up; 0 is a cut. The glide carries
+                          on the motion the camera had and eases into the new set-up, so it can travel
+                          to another subject: that subject is judged once the glide has arrived
+      arc=0               with blend=: how far the camera swings back mid-glide, as a share of the
+                          way it travels (0.1-0.25 keeps both subjects in view on a long glide)
   the camera moves, on top of its rule (they add up, and stay for shots that have no cam()):
       orbit(deg)          swing round the subject; orbit(90) from the front ends on the right
       push(by)            close this share of the distance: 0.5 halves it, -0.5 backs off by half

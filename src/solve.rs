@@ -169,6 +169,8 @@ pub struct ShotInfo {
     pub cut: bool,
     /// Where the camera of the shot before would have been at the cut.
     pub pre: Option<CamPose>,
+    /// Frames at the start of the shot spent gliding from the last set-up (0 for a cut).
+    pub glide: usize,
     pub subject: Vec<usize>,
     pub point: Option<V3>,
 }
@@ -370,6 +372,19 @@ fn qrot(q: Q, v: V3) -> V3 {
     let u = [q[0], q[1], q[2]];
     let t = mul(cross(u, v), 2.0);
     add(add(v, mul(t, q[3])), cross(u, t))
+}
+
+/// A glide from the last set-up into a new one.
+struct Glide {
+    old: Rule,
+    t0: f64,
+    dur: f64,
+    /// How fast the camera was moving and turning at the join, per second.
+    vel: V3,
+    turn: V3,
+    arc: f64,
+    /// How far apart the two set-ups are, measured on the first frame of the glide.
+    reach: Option<f64>,
 }
 
 fn mix(a: &CamPose, b: &CamPose, u: f64) -> CamPose {
@@ -942,11 +957,11 @@ pub fn solve(film: &FilmDef, store: &mut Store, base: &Path, d: &mut Diags) -> O
         let (c, r) = subject_centre(&sol.actors, &all, None, 0);
         let mut rule = Rule { subject: all.clone(), point: None, s0: c, az: 35f64.to_radians(), el: 22f64.to_radians(), dist: r / (0.9 * tv.min(th)), zoff: 0.0, frame: (0.5, 0.5), follow: Follow::Lock, lag: 0.0, f1: c, f2: c, moves: Vec::new() };
         cam.push(rule.pose(0.0, 0.0, c, th, tv));
-        sol.shots.push(ShotInfo { name: "layout".into(), f0: 0, f1: 0, cut: false, pre: None, subject: all, point: None });
+        sol.shots.push(ShotInfo { name: "layout".into(), f0: 0, f1: 0, cut: false, pre: None, glide: 0, subject: all, point: None });
         shot_desc.push(String::new());
     }
     let mut rule: Option<Rule> = None;
-    let mut blend: Option<(Rule, f64, f64)> = None;
+    let mut blend: Option<Glide> = None;
     for (si, s) in film.shots.iter().enumerate() {
         let (f0, f1) = ranges[si];
         let (t0, dur) = (time(f0), (f1 - f0) as f64 / fps);
@@ -1028,7 +1043,11 @@ pub fn solve(film: &FilmDef, store: &mut Store, base: &Path, d: &mut Diags) -> O
             if let Some(mut old) = rule.take() {
                 old.end_shot();
                 if c.blend > 0.0 {
-                    blend = Some((old, t0, c.blend.min(dur)));
+                    // The camera is moving at the join: the glide carries that motion on and lets it die
+                    // away, so the old shot's push or swing does not stop dead before the new one starts.
+                    let n = cam.len();
+                    let (vel, turn) = if n >= 2 { (mul(sub(cam[n - 1].p, cam[n - 2].p), fps), mul(sub(cam[n - 1].f, cam[n - 2].f), fps)) } else { ([0.0; 3], [0.0; 3]) };
+                    blend = Some(Glide { old, t0, dur: c.blend.min(dur), vel, turn, arc: c.arc, reach: None });
                 } else {
                     let (osub, _) = subject_centre(&sol.actors, &old.subject, old.point, f0);
                     pre = Some(old.pose(t0, 1.0 / fps, osub, th, tv));
@@ -1053,7 +1072,11 @@ pub fn solve(film: &FilmDef, store: &mut Store, base: &Path, d: &mut Diags) -> O
                     Follow::Ride => format!("travelling with it (lag {})", secs(c.lag)),
                     Follow::Lock => "locked off".to_string(),
                 },
-                if c.blend > 0.0 && si > 0 { format!("; it glides here from the last set-up over {}", secs(c.blend.min(dur))) } else { String::new() }
+                if c.blend > 0.0 && si > 0 {
+                    format!("; it glides here from the last set-up over {}{}", secs(c.blend.min(dur)), if c.arc > 0.0 { format!(", swinging back {:.0}% of the way it travels", c.arc * 100.0) } else { String::new() })
+                } else {
+                    String::new()
+                }
             );
             rule = Some(new);
         } else {
@@ -1095,16 +1118,29 @@ pub fn solve(film: &FilmDef, store: &mut Store, base: &Path, d: &mut Diags) -> O
             let dt = if i == f0 && (cut || si == 0) { 0.0 } else { 1.0 / fps };
             let (subj, _) = subject_centre(&sol.actors, &r.subject, r.point, i);
             let mut pose = r.pose(t, dt, subj, th, tv);
-            if let Some((old, b0, bd)) = blend.as_mut() {
-                if t < *b0 + *bd {
-                    let (osub, _) = subject_centre(&sol.actors, &old.subject, old.point, i);
-                    let op = old.pose(t, 1.0 / fps, osub, th, tv);
-                    pose = mix(&op, &pose, ease(Ease::Smooth, (t - *b0) / *bd));
+            if let Some(g) = blend.as_mut() {
+                if t < g.t0 + g.dur {
+                    let (osub, _) = subject_centre(&sol.actors, &g.old.subject, g.old.point, i);
+                    let mut op = g.old.pose(t, 1.0 / fps, osub, th, tv);
+                    // Where the old shot's camera would have drifted to, had it kept moving.
+                    let k = t - g.t0;
+                    op.p = add(op.p, mul(g.vel, k));
+                    op = look(op.p, add(op.p, add(op.f, mul(g.turn, k))), (0.5, 0.5), th, tv, op.r);
+                    let reach = *g.reach.get_or_insert_with(|| dist(op.p, pose.p));
+                    let u = ease(Ease::Smoother, k / g.dur);
+                    pose = mix(&op, &pose, u);
+                    if g.arc > 0.0 {
+                        pose.p = sub(pose.p, mul(pose.f, g.arc * reach * (std::f64::consts::PI * u).sin()));
+                    }
                 }
             }
             cam.push(pose);
         }
-        sol.shots.push(ShotInfo { name: s.name.clone().unwrap_or_default(), f0, f1, cut, pre, subject: r.subject.clone(), point: r.point });
+        let glide = match &blend {
+            Some(g) if s.cam.is_some() && (g.t0 - t0).abs() < 1e-9 => ((g.dur * fps).round() as usize).min(f1 - f0),
+            _ => 0,
+        };
+        sol.shots.push(ShotInfo { name: s.name.clone().unwrap_or_default(), f0, f1, cut, pre, glide, subject: r.subject.clone(), point: r.point });
         shot_desc.push(desc);
     }
     if d.errors() > 0 || cam.len() != frames + 1 {

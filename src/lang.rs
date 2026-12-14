@@ -24,7 +24,7 @@ pub const OPS: &[Op] = &[
     Op { name: "scene", input: Kind::Start, pos: &[], kw: &["ground"] },
     Op { name: "add", input: Kind::Scene, pos: &["id", "model"], kw: &["at", "left_of", "right_of", "in_front_of", "behind", "on", "gap", "shift", "turn", "facing", "front", "scale", "playing", "file"] },
     Op { name: "shot", input: Kind::Start, pos: &["dur"], kw: &["name"] },
-    Op { name: "cam", input: Kind::Shot, pos: &[], kw: &["on", "from", "az", "el", "height", "fill", "dist", "frame", "follow", "lag", "blend"] },
+    Op { name: "cam", input: Kind::Shot, pos: &[], kw: &["on", "from", "az", "el", "height", "fill", "dist", "frame", "follow", "lag", "blend", "arc"] },
     Op { name: "orbit", input: Kind::Shot, pos: &["deg"], kw: &["at", "dur", "ease"] },
     Op { name: "push", input: Kind::Shot, pos: &["by"], kw: &["at", "dur", "ease"] },
     Op { name: "rise", input: Kind::Shot, pos: &["by"], kw: &["at", "dur", "ease"] },
@@ -104,6 +104,8 @@ pub struct CamDef {
     pub follow: Follow,
     pub lag: f64,
     pub blend: f64,
+    /// How far the camera swings back in the middle of a glide, as a share of the way it travels.
+    pub arc: f64,
     pub line: usize,
 }
 
@@ -571,10 +573,14 @@ fn apply(c: &Call, input: Option<Val>, env: &HashMap<String, (Val, usize)>) -> R
             };
             let lag = a.num("lag")?.unwrap_or(0.25);
             let blend = a.num("blend")?.unwrap_or(0.0);
-            if lag < 0.0 || blend < 0.0 {
-                return a.err("lag and blend cannot be negative");
+            let arc = a.num("arc")?.unwrap_or(0.0);
+            if lag < 0.0 || blend < 0.0 || arc < 0.0 {
+                return a.err("lag, blend and arc cannot be negative");
             }
-            s.cam = Some(CamDef { on, from_pos, from_word, az: az.unwrap_or(30.0), el: el.or(el_word), height, fill, dist, frame, follow, lag, blend, line: c.line });
+            if arc > 0.0 && blend <= 0.0 {
+                return a.err("arc= shapes a glide: give blend= (seconds) as well, or there is no glide to shape");
+            }
+            s.cam = Some(CamDef { on, from_pos, from_word, az: az.unwrap_or(30.0), el: el.or(el_word), height, fill, dist, frame, follow, lag, blend, arc, line: c.line });
             Ok(Val::Shot(s))
         }
         (name @ ("orbit" | "push" | "rise"), Some(Val::Shot(mut s))) => {

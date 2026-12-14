@@ -109,12 +109,29 @@ pub fn measure(sol: &mut Solved, shot_desc: &[String], shot_actions: &[Vec<Strin
         let (f0, fend) = (sh.f0, if last { sh.f1 } else { sh.f1 - 1 });
         let who = if sh.point.is_some() { "the point".to_string() } else { names(&sh.subject.iter().map(|s| sol.actors[*s].id.clone()).collect::<Vec<_>>()) };
 
-        let (mut min_in, mut min_in_at) = (1.0f64, f0);
+        // A glide travels from the last subject to this one: the new subject is judged once it has arrived,
+        // and on the way the picture must keep hold of one or the other.
+        let fa = (f0 + sh.glide).min(fend);
+        if sh.glide > 0 && si > 0 {
+            let before = &sol.shots[si - 1];
+            let (mut worst, mut worst_at) = (1.0f64, f0);
+            for i in f0..fa {
+                let share = in_picture(sol, &sh.subject, sh.point, i).max(in_picture(sol, &before.subject, before.point, i));
+                if share < worst {
+                    (worst, worst_at) = (share, i);
+                }
+            }
+            if worst < 0.3 {
+                let shot_name = if sh.name.is_empty() { format!("shot {}", si + 1) } else { format!("shot {} '{}'", si + 1, sh.name) };
+                d.warn("glide_lost", format!("in {shot_name} the glide shows neither subject at {} (at best {} of one is in the picture): the move will look like it is lost. Put the two closer together, give the glide an arc=, or cut", secs(time(worst_at)), pct(worst)));
+            }
+        }
+        let (mut min_in, mut min_in_at) = (1.0f64, fa);
         let (mut hmin, mut hmax) = (f64::MAX, 0.0f64);
         let (mut wmin, mut wmax) = (f64::MAX, 0.0f64);
         let (mut h_first, mut h_last) = (0.0, 0.0);
         let mut centre_uv: Vec<Option<(f64, f64)>> = Vec::new();
-        for i in f0..=fend {
+        for i in fa..=fend {
             let c = &sol.cam[i];
             let mut pts: Vec<V3> = Vec::new();
             match sh.point {
@@ -151,7 +168,7 @@ pub fn measure(sol: &mut Solved, shot_desc: &[String], shot_actions: &[Vec<Strin
             let wd = if seen == pts.len() { hi[0] - lo[0] } else { 9.0 };
             wmin = wmin.min(wd);
             wmax = wmax.max(wd);
-            if i == f0 {
+            if i == fa {
                 h_first = h;
             }
             h_last = h;
@@ -312,4 +329,28 @@ pub fn measure(sol: &mut Solved, shot_desc: &[String], shot_actions: &[Vec<Strin
             d.warn("jump_cut", format!("shots {} and {} show the same subject from nearly the same place ({angle:.0} deg apart, {} the size): the cut will look like a glitch. Change the side by 30 deg or more, change the size clearly, or drop the cut with blend=", si, si + 1, pct(ratio)));
         }
     }
+}
+
+/// The share of a subject (its reach box, corner by corner) that is inside the picture on frame `i`.
+fn in_picture(sol: &Solved, subject: &[usize], point: Option<V3>, i: usize) -> f64 {
+    let c = &sol.cam[i];
+    let pts: Vec<V3> = match point {
+        Some(p) => vec![p],
+        None => subject.iter().flat_map(|&s| { let a = &sol.actors[s]; corners(&a.reach).into_iter().map(move |l| a.world(i, l)) }).collect(),
+    };
+    let (mut lo, mut hi, mut seen) = ([f64::MAX; 2], [f64::MIN; 2], 0usize);
+    for p in &pts {
+        if let Some((u, v, _)) = sol.project(c, *p) {
+            seen += 1;
+            lo = [lo[0].min(u), lo[1].min(v)];
+            hi = [hi[0].max(u), hi[1].max(v)];
+        }
+    }
+    if seen == 0 {
+        return 0.0;
+    }
+    let area = (hi[0] - lo[0]) * (hi[1] - lo[1]);
+    let inside = (hi[0].min(1.0) - lo[0].max(0.0)).max(0.0) * (hi[1].min(1.0) - lo[1].max(0.0)).max(0.0);
+    let part = if area > 1e-9 { inside / area } else if (0.0..=1.0).contains(&lo[0]) && (0.0..=1.0).contains(&lo[1]) { 1.0 } else { 0.0 };
+    part * seen as f64 / pts.len().max(1) as f64
 }

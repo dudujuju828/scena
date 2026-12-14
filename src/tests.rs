@@ -176,3 +176,30 @@ fn a_clip_is_put_on_the_films_clock_and_the_film_reads_back() {
     assert_eq!(again.status, "OK", "{}", again.text());
     std::fs::remove_dir_all(dir).ok();
 }
+
+#[test]
+fn a_glide_travels_from_one_subject_to_the_next_without_a_jump() {
+    let dir = stage("glide");
+    let two = "set = scene() | add(\"a\", \"box.glb\") | add(\"b\", \"box.glb\", right_of=\"a\", gap=5)\n";
+    let src = format!("{two}s1 = shot(2) | cam(on=\"a\", az=-20, fill=0.5) | orbit(20, ease=\"linear\")\ns2 = shot(2) | cam(on=\"b\", az=15, fill=0.5, blend=1, arc=0.2)\nout = set | film([s1, s2])");
+    let o = run(&dir, &src);
+    assert_eq!(o.status, "OK", "{}", o.text());
+    assert!(!codes(&o, Sev::Error).contains(&"out_of_frame"), "{}", o.text());
+    let sol = o.sol.unwrap();
+    let s2 = &sol.shots[1];
+    assert!(!s2.cut && s2.glide == 30, "glide of {} frames", s2.glide);
+    // The camera never jumps: no step between frames is more than a fifth of a metre at 30 fps over a
+    // 6 m glide, and at the join it is still moving at about the speed it had before it.
+    let step = |i: usize| crate::math::dist(sol.cam[i].p, sol.cam[i - 1].p);
+    let worst = (1..=sol.frames).map(step).fold(0.0, f64::max);
+    assert!(worst < 0.45, "largest step {worst:.3} m");
+    let (before, after) = (step(s2.f0 - 1), step(s2.f0 + 1));
+    assert!(after > 0.4 * before && after < 2.5 * before.max(0.01), "{before:.4} then {after:.4}");
+    // The same film with a cut instead is a cut.
+    let cut = run(&dir, &src.replace(", blend=1, arc=0.2", ""));
+    assert!(cut.sol.unwrap().shots[1].cut);
+    // arc= only shapes a glide.
+    let bad = run(&dir, &src.replace("blend=1, ", ""));
+    assert_eq!(bad.status, "ERROR", "{}", bad.text());
+    std::fs::remove_dir_all(dir).ok();
+}

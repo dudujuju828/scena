@@ -53,6 +53,9 @@ The numbers are measured from the solved film, not repeated from the script. If 
   first. It includes everything the subject's clips swing out (an open door, a raised lid).
 - Change the side by 30 degrees or more across a cut, or change the size clearly. Otherwise use
   `blend=` and do not cut.
+- To go from one subject to another without a cut, stand them near each other and glide:
+  `cam(on="next", blend=1, arc=0.15)`. The glide keeps the camera's motion going through the join,
+  and `glide_lost` warns if on the way the picture holds neither subject.
 - Play clips in the order they were made for: `door_open` before `door_shut`.
 - A shot with no `cam()` carries on from the one before. Use it to add action without a cut.
 
